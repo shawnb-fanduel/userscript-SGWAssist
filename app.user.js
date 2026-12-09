@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SGW Assist
 // @namespace    fanduel.com
-// @version      0.12.1
+// @version      0.13.0
 // @description  Highlights possible concerns in SGW
 // @author       Shawn Brooker
 // @match        http*://*racing-sgw.prd.use2.racing.fndlint.net/*
@@ -86,6 +86,11 @@
 			fn_autoFillTrackName();
 		} catch (error) {
 			console.error('Error running fn_autoFillTrackName:', error);
+		}
+		try {
+			fn_checkAusHarnessAndSkyCodes();
+		} catch (error) {
+			console.error('Error running fn_checkAusHarnessAndSkyCodes:', error);
 		}
 	}
 	if (location.href.toLowerCase().includes('tvgcardid')) {
@@ -359,6 +364,62 @@
 			}
 		});
 		console.log(`Track name/file code check: ${mismatches} mismatch(es)`);
+	}
+
+	// Card list checks:
+	//   AU harness names must look like "AU1 - Tamworth" (generic "Australian Harness 1" -> error)
+	//   Track File Codes starting with SKY -> warning (provider we generally don't use)
+	function fn_checkAusHarnessAndSkyCodes() {
+		const table = document.querySelector('#datatable_TVG_Card_List');
+		if (!table) return;
+
+		const colIndex = {};
+		table.querySelectorAll('thead th').forEach((th, i) => {
+			const label = th.getAttribute('aria-label') || th.textContent.trim();
+			if (label.startsWith('TVG Track Code')) colIndex.tvg = i;
+			else if (label.startsWith('TVG Card TVG Track Name')) colIndex.name = i;
+			else if (label.startsWith('Track File Code')) colIndex.file = i;
+		});
+
+		let auErrors = 0;
+		let skyWarnings = 0;
+		table.querySelectorAll('tbody tr').forEach(row => {
+			const tds = row.querySelectorAll('td');
+			const tvgCode = (tds[colIndex.tvg]?.textContent || '').trim().toUpperCase();
+			const nameCell = tds[colIndex.name];
+			const fileCell = tds[colIndex.file];
+
+			// Australian harness naming
+			if (nameCell) {
+				const name = nameCell.textContent.trim();
+				const isAuCode = /^AU\d+$/.test(tvgCode);
+				const isGenericName = /australian\s+harness/i.test(name);
+				if (isAuCode || isGenericName) {
+					// Must start with "AU<n> - <venue>"; if the TVG code is AU<n>, the prefix must match it
+					const m = name.match(/^(AU\d+) - \S/);
+					let problem = '';
+					if (!m) problem = `Expected name like "${isAuCode ? tvgCode : 'AU1'} - <Venue>"`;
+					else if (isAuCode && m[1] !== tvgCode) problem = `Name prefix ${m[1]} does not match TVG Track Code ${tvgCode}`;
+					if (problem) {
+						nameCell.style.setProperty('background-color', colorLevels.error, 'important');
+						nameCell.title = problem;
+						auErrors++;
+					}
+				}
+			}
+
+			// SKY data provider
+			if (fileCell) {
+				const file = fileCell.textContent.trim().toUpperCase();
+				// Don't override an error already flagged by another check
+				if (/^SKY/.test(file) && fileCell.style.backgroundColor === '') {
+					fileCell.style.setProperty('background-color', colorLevels.warning, 'important');
+					fileCell.title = 'SKY data provider - not normally used';
+					skyWarnings++;
+				}
+			}
+		});
+		console.log(`[SGW Assist] AU harness names: ${auErrors} error(s); SKY file codes: ${skyWarnings} warning(s)`);
 	}
 
 	function fn_HighlightDates() {
