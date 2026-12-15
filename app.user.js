@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SGW Assist
 // @namespace    fanduel.com
-// @version      0.13.0
+// @version      0.14.0
 // @description  Highlights possible concerns in SGW
 // @author       Shawn Brooker
 // @match        http*://*racing-sgw.prd.use2.racing.fndlint.net/*
@@ -46,7 +46,27 @@
 		// South America (non-simulcast)
 		'RASCHHCH': "CL - Hipodromo Chile",
 		'RASARPAL':  "AR - Hipodromo Palermo",
+
+		// Alternate (non-ARC) providers - also valid for the same track name
+		'ARHAR':         "AR - Hipodromo Palermo",
+		'ARSI':          "AR - San Isidro (simulcast)",
+		'BRGVA':         "BR - Gavea (simulcast)",
+		'CHLCHC':        "CL - Club Hipico Concepcion (simulcast)",
+		'CHLCHS':        "CL - Club Hipico Santiago (simulcast)",
+		'CHLHCH':        "CL - Hipodromo Chile",
+		'CHLVSC':        "CL - Valparaiso Sporting Club (simulcast)",
+		'[URUGUAY]MXS':  "UY - Las Piedras (simulcast)",
+		'[URUGUAY]MRN':  "UY - Maronas (simulcast)",
 	};
+	// TVG Track Codes for Sweden/Nordic/German ATG tracks - Track File Code must start with ATG
+	const atgTvgCodes = [
+		'AA0', 'AAR', 'AAT', 'AAX', 'ABY', 'AL0', 'AMA', 'AO0', 'ARV', 'AXE', 'BER', 'BI0', 'BJ0', 'BL0', 'BM0', 'BN0',
+		'BO0', 'BOL', 'BON', 'BPG', 'BT0', 'CH0', 'D3A', 'D3Z', 'DAR', 'DR0', 'ESK', 'FAR', 'FO0', 'FS0', 'GAV', 'GD0',
+		'GGG', 'GGT', 'HA0', 'HAG', 'HAM', 'HB0', 'HOT', 'JA0', 'JA1', 'JGR', 'JO0', 'JY0', 'KA0', 'KAL', 'KAS', 'KL0',
+		'KL1', 'KO0', 'KT0', 'KU0', 'LE0', 'LIN', 'LO0', 'LP0', 'LYC', 'MAI', 'MAP', 'MK0', 'MO0', 'N83', 'NY0', 'OD0',
+		'OP0', 'ORO', 'OST', 'OV0', 'OVI', 'PO0', 'RAT', 'ROM', 'RV0', 'SE0', 'SI0', 'SKE', 'SO0', 'SOT', 'SOV', 'ST0',
+		'TIN', 'TO0', 'UL0', 'UMA', 'V86', 'VA0', 'VAG', 'VE0', 'VIS', 'XAA', 'XBA', 'XCA', 'XDA', 'YL0'
+	];
 	const trackAssoc = {
 		'ArenaRC': ['GB - Ascot', 'GB - Bangor-on-Dee', 'GB - Bath', 'GB - Brighton', 'GB - Chepstow', 'GB - Chester', '	GB - Doncaster',
 			'GB - FFos Las', 'GB - Fontwell Park', 'GB - Hereford', 'GB - Hexham', 'GB - Lingfield', 'GB - Newbury', 'GB - Newcastle',
@@ -332,9 +352,11 @@
 			return;
 		}
 
-		// Reverse lookup: name -> code
-		const nameToCode = {};
-		Object.entries(trackNameMap).forEach(([code, name]) => { nameToCode[name] = code; });
+		// Reverse lookup: name -> list of valid codes (a track can have several providers)
+		const nameToCodes = {};
+		Object.entries(trackNameMap).forEach(([code, name]) => {
+			(nameToCodes[name] = nameToCodes[name] || []).push(code);
+		});
 
 		let mismatches = 0;
 		table.querySelectorAll('tbody tr').forEach(row => {
@@ -346,13 +368,13 @@
 			const name = nameCell.textContent.trim();
 			const file = fileCell.textContent.trim().toUpperCase();
 			const expectedName = trackNameMap[file];
-			const expectedCode = nameToCode[name];
+			const validCodes = nameToCodes[name];
 
 			let problem = '';
 			if (expectedName && name !== expectedName) {
 				problem = `File code ${file} expects name: "${expectedName}"`;
-			} else if (expectedCode && expectedCode !== file) {
-				problem = `Name "${name}" expects file code: ${expectedCode}`;
+			} else if (validCodes && !validCodes.includes(file)) {
+				problem = `Name "${name}" expects file code: ${validCodes.join(' or ')}`;
 			}
 
 			if (problem) {
@@ -369,6 +391,7 @@
 	// Card list checks:
 	//   AU harness names must look like "AU1 - Tamworth" (generic "Australian Harness 1" -> error)
 	//   Track File Codes starting with SKY -> warning (provider we generally don't use)
+	//   AU tracks must use RASAU* file codes, HK tracks RASHK*, NZ/NZH tracks RASNZ*, JP tracks RASJP*, Swedish/Nordic ATG*, GB/IE GSA* -> error
 	function fn_checkAusHarnessAndSkyCodes() {
 		const table = document.querySelector('#datatable_TVG_Card_List');
 		if (!table) return;
@@ -381,7 +404,27 @@
 			else if (label.startsWith('Track File Code')) colIndex.file = i;
 		});
 
+		// Track File Code must start with prefix for these tracks
+		const fileCodePrefixRules = [
+			{ region: 'Australian', prefix: 'RASAU',
+			  match: (name, tvg) => /^AU\d*\s*-/i.test(name) || /^AU\d*$/.test(tvg) || /australian\s+harness/i.test(name) },
+			{ region: 'Hong Kong', prefix: 'RASHK',
+			  match: (name) => /^hong\s*kong\b/i.test(name) },   // "Hong Kong Sha Tin", "Hong Kong Happy Valley"
+			{ region: 'New Zealand', prefix: 'RASNZ',
+			  match: (name) => /^NZH?\s*-/i.test(name) },        // "NZ - Ruakaka", "NZH - ..."
+			{ region: 'Japanese', prefix: 'RASJP',
+			  match: (name) => /^JP\s*-/i.test(name) },          // "JP - Kochi"
+			{ region: 'Swedish/Nordic (ATG)', prefix: 'ATG',
+			  // Known ATG TVG Track Codes (from TVG Track Code Reference), plus any SE/DK/NO/FI-named track
+			  match: (name, tvg) => atgTvgCodes.includes(tvg) || /^(SE|DK|NO|FI)\s*-/i.test(name) },
+			{ region: 'GB/IE', prefix: 'GSA',
+			  match: (name) => /^(GB|IE)\s*-/i.test(name) },     // "GB - Ascot", "IE - Leopardstown"
+			{ region: 'French', prefix: ['FT', 'FH'],
+			  match: (name) => /^FR\s*-/i.test(name) },          // "FR - Vincennes"
+		];
+
 		let auErrors = 0;
+		let prefixErrors = 0;
 		let skyWarnings = 0;
 		table.querySelectorAll('tbody tr').forEach(row => {
 			const tds = row.querySelectorAll('td');
@@ -408,6 +451,19 @@
 				}
 			}
 
+			// Required Track File Code prefixes by region (error if missing)
+			if (fileCell && nameCell) {
+				const name = nameCell.textContent.trim();
+				const file = fileCell.textContent.trim().toUpperCase();
+				const rule = fileCodePrefixRules.find(r => r.match(name, tvgCode));
+				const prefixes = rule ? [].concat(rule.prefix) : [];   // prefix can be a string or an array
+				if (rule && !prefixes.some(p => file.startsWith(p))) {
+					fileCell.style.setProperty('background-color', colorLevels.error, 'important');
+					fileCell.title = `${rule.region} tracks must use a Track File Code starting with ${prefixes.join(' or ')} (found "${file || 'blank'}")`;
+					prefixErrors++;
+				}
+			}
+
 			// SKY data provider
 			if (fileCell) {
 				const file = fileCell.textContent.trim().toUpperCase();
@@ -419,7 +475,7 @@
 				}
 			}
 		});
-		console.log(`[SGW Assist] AU harness names: ${auErrors} error(s); SKY file codes: ${skyWarnings} warning(s)`);
+		console.log(`[SGW Assist] AU harness names: ${auErrors} error(s); file code prefixes: ${prefixErrors} error(s); SKY file codes: ${skyWarnings} warning(s)`);
 	}
 
 	function fn_HighlightDates() {
