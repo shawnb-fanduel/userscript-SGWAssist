@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SGW Assist
 // @namespace    fanduel.com
-// @version      0.14.0
+// @version      0.15.0
 // @description  Highlights possible concerns in SGW
 // @author       Shawn Brooker
 // @match        http*://*racing-sgw.prd.use2.racing.fndlint.net/*
@@ -906,6 +906,19 @@
 				const conditions = cells[conditionsCol].textContent.trim();
 				const linkedTrack = cells[linkedTrackCol].textContent.trim().toUpperCase();
 				const linkedRace = parseInt(cells[linkedRaceCol].textContent.trim(), 10);
+
+				// AU / AU1 / AU2 mappings are often a wrong default (first in the alphabetical track list).
+				// Highlight the linked track code, and the track name beside it (e.g. "AU1 - Cobram").
+				if (/^AU\d*$/.test(linkedTrack)) {
+					const auCells = [cells[linkedTrackCol]];
+					const nameCell = cells[linkedTrackCol + 1];
+					if (/^AU\d*\s*-/i.test(nameCell?.textContent.trim() || '')) auCells.push(nameCell);
+					auCells.forEach(cell => {
+						cell.style.setProperty('background-color', colorLevels.caution, 'important');
+						cell.title = 'AU mapping - check this is not the default selection';
+					});
+					cautions++;
+				}
 
 				const newCell = document.createElement('td');
 				// Finds "DMR - R8" anywhere in the text (it may follow a stakes name, e.g. "Red Carpet S. DMR - R8").
